@@ -1,0 +1,160 @@
+# 5.2 Latihan 2: Simpson's Paradox 
+
+install.packages(c("dagitty", "ggdag"))
+library(ggplot2)
+library(dplyr)
+library(dagitty)
+library(ggdag)
+library(tidyr)
+
+#Input Data
+data_studi <- data.frame(
+  jenis_kelamin = c("Pria", "Pria", "Wanita", "Wanita"),
+  treatment     = c("Ya", "Tidak", "Ya", "Tidak"),
+  sembuh        = c(70, 60, 80, 60),
+  total         = c(100, 100, 100, 100)
+)
+data_studi$persen_sembuh <- data_studi$sembuh / data_studi$total * 100
+
+cat("=== Data Mentah ===\n")
+print(data_studi)
+
+# Persentase Marginal (Keseluruhan) 
+marginal <- data_studi %>%
+  group_by(treatment) %>%
+  summarise(
+    total_sembuh = sum(sembuh),
+    total_n      = sum(total),
+    persen       = total_sembuh / total_n * 100,
+    .groups = "drop"
+  )
+
+cat("\n=== Persentase Marginal ===\n")
+print(marginal)
+
+# Persentase per Jenis Kelamin 
+cat("\n=== Persentase per Jenis Kelamin ===\n")
+print(data_studi[, c("jenis_kelamin", "treatment", "persen_sembuh")])
+
+# Visualisasi: Marginal vs Per Kelompok
+
+## Bar plot marginal
+p_marginal <- ggplot(marginal, aes(x = treatment, y = persen, fill = treatment)) +
+  geom_col(width = 0.5, show.legend = FALSE) +
+  geom_text(aes(label = paste0(persen, "%")),
+            vjust = -0.5, size = 5, fontface = "bold") +
+  scale_fill_manual(values = c("Ya" = "#2196F3", "Tidak" = "#F44336")) +
+  labs(
+    title    = "Tingkat Kesembuhan Marginal (Keseluruhan)",
+    subtitle = "Tanpa mempertimbangkan Jenis Kelamin",
+    x        = "Treatment",
+    y        = "Persentase Sembuh (%)"
+  ) +
+  ylim(0, 90) +
+  theme_minimal(base_size = 13)
+
+print(p_marginal)
+
+## Bar plot per jenis kelamin
+p_stratified <- ggplot(data_studi,
+                       aes(x = treatment, y = persen_sembuh,
+                           fill = treatment)) +
+  geom_col(width = 0.55, show.legend = FALSE) +
+  geom_text(aes(label = paste0(persen_sembuh, "%")),
+            vjust = -0.5, size = 4.5, fontface = "bold") +
+  scale_fill_manual(values = c("Ya" = "#2196F3", "Tidak" = "#F44336")) +
+  facet_wrap(~ jenis_kelamin, labeller = label_both) +
+  labs(
+    title    = "Tingkat Kesembuhan per Jenis Kelamin",
+    subtitle = "Stratifikasi berdasarkan Jenis Kelamin",
+    x        = "Treatment",
+    y        = "Persentase Sembuh (%)"
+  ) +
+  ylim(0, 95) +
+  theme_minimal(base_size = 13) +
+  theme(strip.text = element_text(face = "bold", size = 12))
+
+print(p_stratified)
+
+## Perbandingan marginal vs stratified (panel tunggal)
+compare_df <- bind_rows(
+  marginal %>% mutate(kelompok = "Marginal (Total)"),
+  data_studi %>% rename(kelompok = jenis_kelamin, persen = persen_sembuh) %>%
+    select(kelompok, treatment, persen)
+)
+
+p_compare <- ggplot(compare_df,
+                    aes(x = kelompok, y = persen, fill = treatment)) +
+  geom_col(position = position_dodge(0.6), width = 0.55) +
+  geom_text(aes(label = paste0(round(persen, 1), "%")),
+            position = position_dodge(0.6),
+            vjust = -0.4, size = 3.8, fontface = "bold") +
+  scale_fill_manual(values = c("Ya" = "#1565C0", "Tidak" = "#C62828"),
+                    name = "Treatment") +
+  labs(
+    title    = "Perbandingan: Marginal vs Per Jenis Kelamin",
+    x        = "Kelompok",
+    y        = "Persentase Sembuh (%)"
+  ) +
+  ylim(0, 95) +
+  theme_minimal(base_size = 13) +
+  theme(legend.position = "top")
+
+print(p_compare)
+
+# DAG: Jenis Kelamin sebagai Confounder 
+dag_confounder <- dagitty('dag {
+  JenisKelamin [pos="0,0"]
+  Treatment    [pos="1,1"]
+  Sembuh       [pos="2,0"]
+  JenisKelamin -> Treatment
+  JenisKelamin -> Sembuh
+  Treatment    -> Sembuh
+}')
+
+p_dag_conf <- ggdag(dag_confounder, layout = "auto") +
+  theme_dag() +
+  labs(title = "DAG 1: Jenis Kelamin sebagai Confounder",
+       subtitle = "Jenis Kelamin → Treatment  &  Jenis Kelamin → Sembuh") +
+  theme(plot.title    = element_text(face = "bold", size = 13),
+        plot.subtitle = element_text(size = 10, color = "gray40"))
+
+print(p_dag_conf)
+
+# DAG: Jenis Kelamin sebagai Mediator 
+dag_mediator <- dagitty('dag {
+  Treatment    [pos="0,0"]
+  JenisKelamin [pos="1,0"]
+  Sembuh       [pos="2,0"]
+  Treatment    -> JenisKelamin
+  JenisKelamin -> Sembuh
+  Treatment    -> Sembuh
+}')
+
+p_dag_med <- ggdag(dag_mediator, layout = "auto") +
+  theme_dag() +
+  labs(title = "DAG 2: Jenis Kelamin sebagai Mediator",
+       subtitle = "Treatment → Jenis Kelamin → Sembuh") +
+  theme(plot.title    = element_text(face = "bold", size = 13),
+        plot.subtitle = element_text(size = 10, color = "gray40"))
+
+print(p_dag_med)
+
+# Ringkasan Kesimpulan 
+cat("RINGKASAN ANALISIS SIMPSON'S PARADOX\n")
+cat("\n[Marginal]\n")
+cat(sprintf("  Treatment Ya    : %.0f%%\n",
+            marginal$persen[marginal$treatment == "Ya"]))
+cat(sprintf("  Treatment Tidak : %.0f%%\n",
+            marginal$persen[marginal$treatment == "Tidak"]))
+cat("\n[Per Jenis Kelamin]\n")
+for (i in seq_len(nrow(data_studi))) {
+  cat(sprintf("  %-6s | Treatment %-5s : %.0f%%\n",
+              data_studi$jenis_kelamin[i],
+              data_studi$treatment[i],
+              data_studi$persen_sembuh[i]))
+}
+cat("\n[Kesimpulan]\n")
+cat("  Tidak terjadi paradoks Simpson pada data ini.\n")
+cat("  Treatment Ya lebih baik di semua level (marginal & per kelompok).\n")
+cat("  Desain seimbang (n=100 tiap sel) mencegah terjadinya pembalikan arah.\n")
